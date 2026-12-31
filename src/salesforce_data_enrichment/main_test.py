@@ -6,8 +6,13 @@ import pytest
 from geopy.exc import GeocoderUnavailable
 from simple_salesforce.exceptions import SalesforceMalformedRequest
 
-from salesforce_data_enrichment.main import Summary, describe_error, process_entries
-from salesforce_data_enrichment.salesforce_entry import SalesforceEntry
+from salesforce_data_enrichment.main import (
+    Summary,
+    describe_changes,
+    describe_error,
+    process_entries,
+)
+from salesforce_data_enrichment.salesforce_entry import FieldValue, SalesforceEntry
 from testing_helpers import build_entry
 
 
@@ -47,6 +52,20 @@ def test_library_retry_warnings_are_silenced(name: str) -> None:
     assert not logging.getLogger(name).isEnabledFor(logging.WARNING)
 
 
+def test_describe_changes_separates_filled_from_replaced() -> None:
+    original = build_entry(state="ny", zipcode="11370", street="1 Main St")
+    changes: dict[str, FieldValue] = {
+        "MailingState": "NY",
+        "MailingCity": "East Elmhurst",
+        "MailingCountry": "USA",
+        "MailingStreet": None,
+    }
+    assert describe_changes(original.model_dump(by_alias=True), changes) == (
+        "filled ['MailingCity', 'MailingCountry'], "
+        "replaced ['MailingState', 'MailingStreet']"
+    )
+
+
 def _set_city(entry: SalesforceEntry) -> None:
     entry.city = "Tempe"
 
@@ -66,6 +85,15 @@ def test_process_entries_without_a_writer_only_logs(
     summary = process_entries([build_entry(uid="1")], _set_city, None)
     assert summary == Summary(changed=1, failed=0)
     assert "not written" in caplog.text
+    assert "filled ['MailingCity'], replaced []" in caplog.text
+
+
+def test_process_entries_never_logs_values(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    process_entries([build_entry(uid="1", city="Mesa")], _set_city, None)
+    assert "filled [], replaced ['MailingCity']" in caplog.text
+    assert "Mesa" not in caplog.text
+    assert "Tempe" not in caplog.text
 
 
 def test_process_entries_continues_after_enrichment_fails() -> None:
