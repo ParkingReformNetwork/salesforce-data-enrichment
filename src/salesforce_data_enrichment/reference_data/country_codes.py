@@ -231,7 +231,6 @@ COUNTRY_CODES_TWO_LETTER_TO_THREE = {
     "TW": "TWN",
     "TZ": "TZA",
     "UA": "UKR",
-    "UK": "GBA",
     "UG": "UGA",
     "UM": "UMI",
     "US": "USA",
@@ -246,6 +245,7 @@ COUNTRY_CODES_TWO_LETTER_TO_THREE = {
     "VU": "VUT",
     "WF": "WLF",
     "WS": "WSM",
+    "XK": "XKX",  # Kosovo isn't in ISO 3166, but these codes are widely used.
     "YE": "YEM",
     "YT": "MYT",
     "ZA": "ZAF",
@@ -554,3 +554,20 @@ COUNTRY_NAMES_TO_THREE = {
     "Zambia": "ZMB",
     "Zimbabwe": "ZWE",
 }
+
+_NORMALIZED_TO_THREE = {
+    spelling.casefold(): code
+    for spelling, code in (
+        *COUNTRY_CODES_TWO_LETTER_TO_THREE.items(),
+        *((code, code) for code in COUNTRY_CODES_TWO_LETTER_TO_THREE.values()),
+        *COUNTRY_NAMES_TO_THREE.items(),
+    )
+}
+
+
+def parse_country_code(value: str) -> str | None:
+    """Convert a country name or code, in any capitalization, to its three-letter code.
+
+    Returns None if the country isn't recognized.
+    """
+    return _NORMALIZED_TO_THREE.get(value.strip().casefold())

@@ -1,14 +1,12 @@
+import re
 from collections.abc import Callable
 
 from geopy.location import Location
 from pydantic import BaseModel, Field
 
 from salesforce_data_enrichment.mailchimp_coordinates import Coordinates
-from salesforce_data_enrichment.reference_data.country_codes import (
-    COUNTRY_CODES_TWO_LETTER_TO_THREE,
-    COUNTRY_NAMES_TO_THREE,
-)
-from salesforce_data_enrichment.reference_data.state_codes import US_STATES_TO_CODES
+from salesforce_data_enrichment.reference_data.country_codes import parse_country_code
+from salesforce_data_enrichment.reference_data.state_codes import parse_us_state_code
 
 FieldValue = str | float | None
 
@@ -24,6 +22,17 @@ def _parse_us_zip(value: str) -> str | None:
     if len(digits) not in (5, 9) or not digits.isdigit():
         return None
     return digits[:5]
+
+
+_CITY_ABBREVIATIONS = frozenset({"DC", "LA", "NYC", "SF", "SLC"})
+
+
+def _lowercase_all_caps_city(city: str) -> str:
+    if not city.isupper() or city in _CITY_ABBREVIATIONS:
+        return city
+    # str.title() capitalizes the letter after an apostrophe. That's right for "O'Fallon"
+    # but not for "Lee's Summit".
+    return re.sub(r"'S\b", "'s", city.title())
 
 
 class SalesforceEntry(BaseModel):
@@ -47,18 +56,10 @@ class SalesforceEntry(BaseModel):
     def _normalized_country(self) -> str | None:
         if not self.country:
             return None
-        if len(self.country) == 2:
-            country = self.country.upper()
-            if country not in COUNTRY_CODES_TWO_LETTER_TO_THREE:
-                raise ValueError(f"Unrecognized country '{country}' for {self.uid}")
-            return COUNTRY_CODES_TWO_LETTER_TO_THREE[country]
-        if len(self.country) > 3:
-            if self.country not in COUNTRY_NAMES_TO_THREE:
-                raise ValueError(
-                    f"Unrecognized country '{self.country}' for {self.uid}"
-                )
-            return COUNTRY_NAMES_TO_THREE[self.country]
-        return self.country
+        country = parse_country_code(self.country)
+        if country is None:
+            raise ValueError(f"Unrecognized country '{self.country}' for {self.uid}")
+        return country
 
     def normalize(self) -> None:
         """Normalize the country code, state, city, and zip.
@@ -68,15 +69,14 @@ class SalesforceEntry(BaseModel):
         if self.country:
             self.country = self._normalized_country()
 
-        # Convert US state names to two-digit codes.
-        if self.country == "USA" and self.state and len(self.state) > 2:
-            if self.state not in US_STATES_TO_CODES:
-                raise ValueError(f"Unrecognized state {self.state} for {self.uid}")
-            self.state = US_STATES_TO_CODES[self.state]
+        if self.country == "USA" and self.state:
+            state = parse_us_state_code(self.state)
+            if state is None:
+                raise ValueError(f"Unrecognized state '{self.state}' for {self.uid}")
+            self.state = state
 
-        # Lowercase all-caps city names.
-        if self.city and self.city.isupper():
-            self.city = self.city.title()
+        if self.city:
+            self.city = _lowercase_all_caps_city(self.city)
 
         if self.country == "USA" and self.zipcode:
             zipcode = _parse_us_zip(self.zipcode)
