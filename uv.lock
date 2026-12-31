@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -9,11 +9,11 @@ resolution-markers = [
 
 [[package]]
 name = "annotated-types"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/5f/56/a8120250d128bed162cd73c76d45f6ef9991f3e068f62a8ee060afa3104a/annotated_types-0.8.0.tar.gz", hash = "sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7", size = 15893, upload-time = "2026-07-23T20:16:13.995Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e6/03/54b10bdbc876e04212438dcc5701ed3f5baa5c4ad0ab0af981ffb2479754/annotated_types-0.9.0.tar.gz", hash = "sha256:11f17b0eb9a5cfd57c449c85cc6e642cd0f741ed77b0f9edd66b90d1b693aeb4", size = 30692, upload-time = "2026-12-28T01:24:27.302Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl", hash = "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0", size = 13427, upload-time = "2026-07-23T20:16:12.938Z" },
+    { url = "https://files.pythonhosted.org/packages/55/0d/2169574afa94e34f477ceba1e739ae508ddc920b8a54c9e8fa6427054fda/annotated_types-0.9.0-py3-none-any.whl", hash = "sha256:aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0", size = 13501, upload-time = "2026-12-28T01:24:25.694Z" },
 ]
 
 [[package]]
@@ -959,7 +959,7 @@ wheels = [
 
 [[package]]
 name = "zeep"
-version = "5.0.0"
+version = "5.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -970,7 +970,7 @@ dependencies = [
     { name = "requests-file" },
     { name = "requests-toolbelt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/29/f6/55b38ac3955508662e112e9ae2cdf6b74c65f2a63a21f2aa9e7878b2b741/zeep-5.0.0.tar.gz", hash = "sha256:d8b0a97861dd59b1dc31c58b82a500b07a584e82f7668d5955d995f2527bc5b3", size = 171756, upload-time = "2026-12-11T17:01:34.448Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/6a/3961b2b51a95c56cb193be1bfd71084eaab6b6cf2883da20045b9bee94a4/zeep-5.0.1.tar.gz", hash = "sha256:34563309c7e7c4cc320bf1d6ce16d28a34abd32936780599fc994905f70c52e2", size = 189085, upload-time = "2026-12-28T10:43:09.475Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dc/ad/894c2d6408f49e6f5be1dad968f03111515cadaa92b40852aca7d89744bf/zeep-5.0.0-py3-none-any.whl", hash = "sha256:a4999880b11e9efb45dd4446bbd4252a49dfcbdee77c238d02ecde214c8cd979", size = 103185, upload-time = "2026-12-11T17:01:33.051Z" },
+    { url = "https://files.pythonhosted.org/packages/15/52/71a289117f30ef1aa1210c2ce492213b10ac028e4a017421931e1d4e7b59/zeep-5.0.1-py3-none-any.whl", hash = "sha256:f236657a31f126aacfc06b37781a5632c01a96ca759bbc6efb0648d8575fcbd8", size = 109505, upload-time = "2026-12-28T10:43:07.707Z" },
 ]
