@@ -42,6 +42,12 @@ just lint
 just run
 ```
 
+This is a dry run: it logs which fields would change without writing to Salesforce.
+
+You can also start a dry run from GitHub, including for a branch: open the "Check for updates"
+workflow in the Actions tab and choose "Run workflow". It only writes to Salesforce if you check
+the "Write the changes to Salesforce" box. The daily scheduled run always writes.
+
 ### Refresh the US zip code dataset
 
 `data/us-zip-to-city-state.csv` stores zip → city/state and is used to fill in missing city and

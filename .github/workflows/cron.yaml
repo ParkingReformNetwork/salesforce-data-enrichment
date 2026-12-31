@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "0 8 * * *" # Runs every day at 12 midnight PT
   workflow_dispatch:
+    inputs:
+      write:
+        description: Write the changes to Salesforce. Leave unchecked for a dry run.
+        type: boolean
+        default: false
 
 jobs:
   check-updates:
@@ -15,7 +20,7 @@ jobs:
 
       - run: just install
       - name: Update records
-        run: just run --write
+        run: just run ${{ (github.event_name == 'schedule' || inputs.write) && '--write' || '' }}
         env:
           SALESFORCE_CONSUMER_KEY: ${{ secrets.SALESFORCE_CONSUMER_KEY }}
           SALESFORCE_CONSUMER_SECRET: ${{ secrets.SALESFORCE_CONSUMER_SECRET }}
