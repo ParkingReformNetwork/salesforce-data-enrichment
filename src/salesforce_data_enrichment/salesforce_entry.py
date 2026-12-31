@@ -61,6 +61,20 @@ class SalesforceEntry(BaseModel):
             raise ValueError(f"Unrecognized country '{self.country}' for {self.uid}")
         return country
 
+    def infer_us_country(
+        self, us_zip_to_city_state: dict[str, tuple[str, str]]
+    ) -> None:
+        """Set a missing country to the USA if the zip code is in the entry's state.
+
+        The state has to match because other countries also use five-digit postal codes.
+        """
+        if self.country or not self.zipcode or not self.state:
+            return
+        zipcode = _parse_us_zip(self.zipcode)
+        city_state = us_zip_to_city_state.get(zipcode) if zipcode else None
+        if city_state and city_state[1] == parse_us_state_code(self.state):
+            self.country = "USA"
+
     def normalize(self) -> None:
         """Normalize the country code, state, city, and zip.
 

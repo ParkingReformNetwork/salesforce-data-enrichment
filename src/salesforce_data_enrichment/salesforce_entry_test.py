@@ -116,11 +116,42 @@ def test_normalize_zip_code_invalid_raises(zip: str) -> None:
     assert zip not in str(exc_info.value)
 
 
+_US_ZIP_TO_CITY_STATE = {"11370": ("East Elmhurst", "NY")}
+
+
+# -------------------------------------------------------
+# infer_us_country
+# -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "country,zip,state,expected",
+    [
+        (None, "11370", "NY", "USA"),
+        (None, "11370-2314", "new york", "USA"),
+        ("", "11370", "NY", "USA"),
+        # The zip is real, but it isn't in this state.
+        (None, "11370", "AZ", None),
+        # Mexico also uses five-digit postal codes.
+        (None, "11370", "Ciudad de México", None),
+        (None, "11370", None, None),
+        (None, None, "NY", None),
+        (None, "00000", "NY", None),
+        (None, "SW1A 1AA", "NY", None),
+        ("MEX", "11370", "NY", "MEX"),
+    ],
+)
+def test_infer_us_country(
+    country: str | None, zip: str | None, state: str | None, expected: str | None
+) -> None:
+    entry = build_entry(country=country, zipcode=zip, state=state)
+    entry.infer_us_country(_US_ZIP_TO_CITY_STATE)
+    assert entry.country == expected
+
+
 # -------------------------------------------------------
 # populate_via_us_zipcode
 # -------------------------------------------------------
-
-_US_ZIP_TO_CITY_STATE = {"11370": ("East Elmhurst", "NY")}
 
 
 @pytest.mark.parametrize(

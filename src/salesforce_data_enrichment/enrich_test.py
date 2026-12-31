@@ -119,6 +119,21 @@ def test_enriches_from_existing_data_without_coordinates() -> None:
     assert entry.metro == "New York-Newark-Jersey City"
 
 
+def test_us_address_without_a_country_is_kept() -> None:
+    """Regression: geocoding used to replace the whole address and erase the street."""
+    entry = build_entry(
+        street="123 Fake St", city="East Elmhurst", state="NY", zipcode="11370"
+    )
+    reverse_fn = build_geocode({**US_ADDRESS, "city": "Tempe", "state": "Arizona"})
+    enrich(entry, coordinates=COORDINATES, reverse_geocode=reverse_fn)
+
+    assert not reverse_fn.called
+    assert entry.street == "123 Fake St"
+    assert entry.city == "East Elmhurst"
+    assert entry.country == "USA"
+    assert entry.metro == "New York-Newark-Jersey City"
+
+
 def test_non_us_entry_gets_no_metro() -> None:
     entry = build_entry()
     enrich(
