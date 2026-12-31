@@ -48,6 +48,19 @@ def describe_error(error: Exception) -> str:
     return f"{name}: {error}"
 
 
+def describe_changes(
+    original_model_dump: dict[str, FieldValue], changes: dict[str, FieldValue]
+) -> str:
+    """List which blank fields were filled and which existing values were replaced.
+
+    A replaced value was reformatted, overwritten, or cleared. We don't log the values
+    because our logs are public.
+    """
+    filled = sorted(k for k in changes if original_model_dump[k] is None)
+    replaced = sorted(k for k in changes if original_model_dump[k] is not None)
+    return f"filled {filled}, replaced {replaced}"
+
+
 class Summary(NamedTuple):
     changed: int
     failed: int
@@ -82,7 +95,8 @@ def process_entries(
         outcome = (
             "saved to Salesforce" if write_change else "computed (but not written)"
         )
-        logger.info(f"Changes {outcome} for {entry.uid}: {sorted(changes)}")
+        description = describe_changes(original_model_dump, changes)
+        logger.info(f"Changes {outcome} for {entry.uid}: {description}")
     return Summary(changed, failed)
 
 
