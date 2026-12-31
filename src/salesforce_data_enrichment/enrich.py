@@ -12,10 +12,12 @@ def enrich_entry(
 ) -> None:
     """Fill in missing location data on the entry, in place.
 
-    The order of operations matters. Reverse geocoding runs first because it can supply a
-    zip code, which the later steps need; normalize() then puts the country and state into
-    the form those lookups expect.
+    The order of operations matters. Inferring the country runs first because reverse
+    geocoding replaces the whole address when the country is missing. Reverse geocoding
+    runs next because it can supply a zip code, which the later steps need; normalize()
+    then puts the country and state into the form those lookups expect.
     """
+    entry.infer_us_country(us_zip_to_city_state)
     entry.populate_via_coordinates(coordinates, reverse_geocode)
     entry.normalize()
     entry.populate_via_us_zipcode(us_zip_to_city_state)
