@@ -1,0 +1,21 @@
+version: 2
+
+# Merging the monthly PR also keeps GitHub from disabling the cron job, which it does
+# after 60 days without repository activity.
+multi-ecosystem-groups:
+  all:
+    schedule:
+      interval: monthly
+
+updates:
+  - package-ecosystem: uv
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: all
+    allow:
+      - dependency-type: all # Include transitive dependencies
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: all

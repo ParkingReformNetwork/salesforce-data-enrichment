@@ -1,7 +1,7 @@
 import pytest
-from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 from salesforce_data_enrichment.mailchimp_coordinates import Coordinates
+from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 COORDINATES = Coordinates(latitude=1.1, longitude=4.2)
 

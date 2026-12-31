@@ -3,11 +3,11 @@
 from unittest.mock import Mock
 
 import pytest
-from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 from salesforce_data_enrichment.enrich import enrich_entry
 from salesforce_data_enrichment.mailchimp_coordinates import Coordinates
 from salesforce_data_enrichment.salesforce_entry import SalesforceEntry
+from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 COORDINATES = Coordinates(latitude=1.1, longitude=4.2)
 

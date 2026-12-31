@@ -69,7 +69,7 @@ def main() -> None:
                 us_zip_to_metro,
                 us_city_and_state_to_metro,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad record must not stop the rest
             failed_records += 1
             logger.warning(f"Failed to process {entry.uid}: {describe_error(e)}")
             continue
