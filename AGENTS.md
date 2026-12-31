@@ -15,6 +15,7 @@ The pipeline works best with U.S.-based addresses, but it still attempts to enri
 * `just fmt`: autoformat
 * `just lint`: run Ruff and ty (type checker)
 * `just test`: run Pytest
+* `just run`: dry run that logs which fields would change. It needs every secret and reads real contact data. **Never run `just run --write` without explicit permission: it changes the production Salesforce data.**
 
 ## Coding style
 

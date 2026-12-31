@@ -1,15 +1,23 @@
 import logging
 import sys
 from argparse import ArgumentParser
+from collections.abc import Callable, Iterable
+from functools import partial
+from typing import NamedTuple
 
 from geopy import Nominatim
 from geopy.exc import GeopyError
 from geopy.extra.rate_limiter import RateLimiter
+from simple_salesforce.exceptions import SalesforceError
 
 from salesforce_data_enrichment import metro_csvs, salesforce_api, us_zip_lookup
 from salesforce_data_enrichment.enrich import enrich_entry
 from salesforce_data_enrichment.env import check_required_env_vars
-from salesforce_data_enrichment.mailchimp_coordinates import get_coordinates_by_email
+from salesforce_data_enrichment.mailchimp_coordinates import (
+    find_coordinates,
+    get_coordinates_by_email,
+)
+from salesforce_data_enrichment.salesforce_entry import FieldValue, SalesforceEntry
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
@@ -30,8 +38,52 @@ def create_parser() -> ArgumentParser:
 def describe_error(error: Exception) -> str:
     """Describe the error without leaking personal information into the public logs."""
     name = type(error).__name__
-    # Geopy's messages can include the request URL, which has the contact's coordinates.
-    return name if isinstance(error, GeopyError) else f"{name}: {error}"
+    if isinstance(error, GeopyError):
+        # The message can include the request URL, which has the contact's coordinates.
+        return name
+    if isinstance(error, SalesforceError):
+        # The message includes Salesforce's response, which can quote the contact's data.
+        codes = salesforce_api.error_codes(error)
+        return f"{name}: HTTP {error.status} {', '.join(codes)}".rstrip()
+    return f"{name}: {error}"
+
+
+class Summary(NamedTuple):
+    changed: int
+    failed: int
+
+
+def process_entries(
+    entries: Iterable[SalesforceEntry],
+    enrich: Callable[[SalesforceEntry], None],
+    write_change: Callable[[str, dict[str, FieldValue]], None] | None,
+) -> Summary:
+    """Enrich every entry and write its changes, or only log them if there's no writer.
+
+    A failure is logged and counted, but it doesn't stop the remaining entries.
+    """
+    changed = 0
+    failed = 0
+    for entry in entries:
+        original_model_dump = entry.model_dump(by_alias=True)
+        try:
+            enrich(entry)
+            changes = entry.compute_changes(original_model_dump)
+            if not changes:
+                continue
+            if write_change:
+                write_change(entry.uid, changes)
+        except Exception as e:  # noqa: BLE001 - one bad record must not stop the rest
+            failed += 1
+            logger.warning(f"Failed to process {entry.uid}: {describe_error(e)}")
+            continue
+
+        changed += 1
+        outcome = (
+            "saved to Salesforce" if write_change else "computed (but not written)"
+        )
+        logger.info(f"Changes {outcome} for {entry.uid}: {sorted(changes)}")
+    return Summary(changed, failed)
 
 
 def main() -> None:
@@ -55,41 +107,21 @@ def main() -> None:
         geocoder.reverse, min_delay_seconds=1.1, swallow_exceptions=False
     )
 
-    changed_records = 0
-    failed_records = 0
-    for entry in entries:
-        original_model_dump = entry.model_dump(by_alias=True)
+    def enrich(entry: SalesforceEntry) -> None:
+        enrich_entry(
+            entry,
+            find_coordinates(coordinates_by_email, entry.email),
+            reverse_geocode,
+            us_zip_to_city_state,
+            us_zip_to_metro,
+            us_city_and_state_to_metro,
+        )
 
-        try:
-            enrich_entry(
-                entry,
-                coordinates_by_email.get(entry.email) if entry.email else None,
-                reverse_geocode,
-                us_zip_to_city_state,
-                us_zip_to_metro,
-                us_city_and_state_to_metro,
-            )
-        except Exception as e:  # noqa: BLE001 - one bad record must not stop the rest
-            failed_records += 1
-            logger.warning(f"Failed to process {entry.uid}: {describe_error(e)}")
-            continue
+    write_change = partial(salesforce_api.write_change, salesforce_client)
+    summary = process_entries(entries, enrich, write_change if args.write else None)
 
-        changes = entry.compute_changes(original_model_dump)
-        if not changes:
-            continue
-
-        changed_records += 1
-        changed_keys = sorted(changes.keys())
-        if args.write:
-            salesforce_api.write_change(salesforce_client, entry.uid, changes)
-            logger.info(f"Changes saved to Salesforce for {entry.uid}: {changed_keys}")
-        else:
-            logger.info(
-                f"Changes computed (but not written) for {entry.uid}: {changed_keys}"
-            )
-
-    logger.info(f"Total records changed: {changed_records}, failed: {failed_records}")
-    if failed_records > 0:
+    logger.info(f"Total records changed: {summary.changed}, failed: {summary.failed}")
+    if summary.failed > 0:
         sys.exit(1)
 
 

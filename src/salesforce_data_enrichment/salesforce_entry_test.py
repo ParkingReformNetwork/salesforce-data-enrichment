@@ -20,6 +20,15 @@ COORDINATES = Coordinates(latitude=1.1, longitude=4.2)
         ("India", "IND"),
         ("USA", "USA"),
         ("MEX", "MEX"),
+        # Regression: "UK" used to become "GBA", which isn't a country.
+        ("UK", "GBR"),
+        ("GB", "GBR"),
+        ("XK", "XKX"),
+        # Regression: three-letter values used to be assumed valid.
+        ("UAE", "ARE"),
+        ("usa", "USA"),
+        ("us", "USA"),
+        ("united states", "USA"),
     ],
 )
 def test_normalize_country(arg: str, expected: str) -> None:
@@ -28,7 +37,7 @@ def test_normalize_country(arg: str, expected: str) -> None:
     assert entry.country == expected
 
 
-@pytest.mark.parametrize("arg", ["ZZ", "Fake Country"])
+@pytest.mark.parametrize("arg", ["ZZ", "ZZZ", "GBA", "Fake Country"])
 def test_normalize_country_unrecognized_raises(arg: str) -> None:
     entry = build_entry(country=arg)
     with pytest.raises(ValueError):
@@ -40,7 +49,12 @@ def test_normalize_country_unrecognized_raises(arg: str) -> None:
     [
         ("USA", "Arizona", "AZ"),
         ("USA", "AZ", "AZ"),
+        ("USA", "arizona", "AZ"),
+        ("USA", "az", "AZ"),
+        ("USA", "United States Virgin Islands", "VI"),
+        ("USA", "AE", "AE"),
         ("MEX", "Arizona", "Arizona"),
+        ("MEX", "az", "az"),
     ],
 )
 def test_normalize_state(country: str, state: str, expected: str) -> None:
@@ -49,15 +63,23 @@ def test_normalize_state(country: str, state: str, expected: str) -> None:
     assert entry.state == expected
 
 
-def test_normalize_state_unrecognized_raises() -> None:
-    entry = build_entry(country="USA", state="Fake State")
+@pytest.mark.parametrize("arg", ["ZZ", "Fake State"])
+def test_normalize_state_unrecognized_raises(arg: str) -> None:
+    entry = build_entry(country="USA", state=arg)
     with pytest.raises(ValueError):
         entry.normalize()
 
 
 @pytest.mark.parametrize(
     "arg,expected",
-    [("ST. PAUL", "St. Paul"), ("St. Paul", "St. Paul")],
+    [
+        ("ST. PAUL", "St. Paul"),
+        ("St. Paul", "St. Paul"),
+        ("LEE'S SUMMIT", "Lee's Summit"),
+        ("O'FALLON", "O'Fallon"),
+        ("NYC", "NYC"),
+        ("RYE", "Rye"),
+    ],
 )
 def test_normalize_city_capitalization(arg: str, expected: str) -> None:
     entry = build_entry(city=arg)

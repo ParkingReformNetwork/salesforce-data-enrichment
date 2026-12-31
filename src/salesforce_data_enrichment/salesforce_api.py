@@ -1,4 +1,7 @@
+from typing import Any
+
 from simple_salesforce import Salesforce
+from simple_salesforce.exceptions import SalesforceError
 
 from salesforce_data_enrichment.env import pop_env
 from salesforce_data_enrichment.salesforce_entry import FieldValue, SalesforceEntry
@@ -51,3 +54,19 @@ def write_change(client: Salesforce, uid: str, changes: dict[str, FieldValue]) -
     # We don't use the bulk API because error messages are bad and we only write a
     # handful of records per run.
     client.Contact.update(uid, changes)  # ty: ignore[not-callable]
+
+
+def error_codes(error: SalesforceError) -> list[str]:
+    """Return Salesforce's error codes, e.g. `INVALID_EMAIL_ADDRESS`.
+
+    Unlike the error messages, these never contain a contact's data.
+    """
+    # The library types this as bytes, but it's the parsed JSON when there is any.
+    content: Any = error.content
+    if not isinstance(content, list):
+        return []
+    return [
+        item["errorCode"]
+        for item in content
+        if isinstance(item, dict) and "errorCode" in item
+    ]

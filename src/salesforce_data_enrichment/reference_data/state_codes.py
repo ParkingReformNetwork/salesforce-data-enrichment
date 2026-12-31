@@ -1,6 +1,7 @@
 US_STATES_TO_CODES = {
     "Alabama": "AL",
     "Alaska": "AK",
+    "American Samoa": "AS",
     "Arizona": "AZ",
     "Arkansas": "AR",
     "California": "CA",
@@ -35,6 +36,7 @@ US_STATES_TO_CODES = {
     "New York": "NY",
     "North Carolina": "NC",
     "North Dakota": "ND",
+    "Northern Mariana Islands": "MP",
     "Ohio": "OH",
     "Oklahoma": "OK",
     "Oregon": "OR",
@@ -45,6 +47,8 @@ US_STATES_TO_CODES = {
     "South Dakota": "SD",
     "Tennessee": "TN",
     "Texas": "TX",
+    "U.S. Virgin Islands": "VI",
+    "United States Virgin Islands": "VI",
     "Utah": "UT",
     "Vermont": "VT",
     "Virginia": "VA",
@@ -53,3 +57,24 @@ US_STATES_TO_CODES = {
     "Wisconsin": "WI",
     "Wyoming": "WY",
 }
+
+# Valid in US addresses, but not states or territories: military mail and the countries
+# that the US Postal Service delivers to.
+_OTHER_USPS_CODES = ("AA", "AE", "AP", "FM", "MH", "PW")
+
+_NORMALIZED_TO_CODES = {
+    spelling.casefold(): code
+    for spelling, code in (
+        *US_STATES_TO_CODES.items(),
+        *((code, code) for code in US_STATES_TO_CODES.values()),
+        *((code, code) for code in _OTHER_USPS_CODES),
+    )
+}
+
+
+def parse_us_state_code(value: str) -> str | None:
+    """Convert a US state name or code, in any capitalization, to its two-letter code.
+
+    Returns None if the state isn't recognized.
+    """
+    return _NORMALIZED_TO_CODES.get(value.strip().casefold())

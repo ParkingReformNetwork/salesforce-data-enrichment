@@ -13,7 +13,8 @@ _REQUIRED_VARS = (
 
 def check_required_env_vars() -> None:
     """Exit early if any required secret is missing, before any API calls are made."""
-    missing = [name for name in _REQUIRED_VARS if name not in os.environ]
+    # GitHub Actions sets the variable to an empty string when a secret doesn't exist.
+    missing = [name for name in _REQUIRED_VARS if not os.environ.get(name)]
     if missing:
         sys.exit(f"Missing required environment variables: {', '.join(missing)}")
 
