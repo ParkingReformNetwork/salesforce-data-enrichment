@@ -1,5 +1,5 @@
 import pytest
-from testing_helpers import build_entry, build_geocode
+from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 from salesforce_data_enrichment.mailchimp_coordinates import Coordinates
 
@@ -90,6 +90,7 @@ def test_normalize_zip_code_invalid_raises(zip: str) -> None:
     entry = build_entry(country="USA", zipcode=zip)
     with pytest.raises(ValueError) as exc_info:
         entry.normalize()
+    assert "stored in Salesforce" in str(exc_info.value)
     assert zip not in str(exc_info.value)
 
 
@@ -261,6 +262,19 @@ def test_populate_via_coordinates_skips_when_no_postcode_found() -> None:
     assert entry.zipcode is None
     assert entry.latitude is None
     assert entry.longitude is None
+
+
+@pytest.mark.parametrize("missing_key", ["city", "state"])
+def test_populate_via_coordinates_skips_malformed_us_zip_without_city_and_state(
+    missing_key: str,
+) -> None:
+    """Without a zip, city and state are both needed, so keep the existing data."""
+    address = {**US_ADDRESS, "postcode": "11370:11372"}
+    del address[missing_key]
+    entry = build_entry(country="USA", city="Flushing", street="123 Fake St")
+    original = entry.model_copy()
+    entry.populate_via_coordinates(COORDINATES, build_geocode(address))
+    assert entry == original
 
 
 # -------------------------------------------------------

@@ -2,7 +2,8 @@
 
 from unittest.mock import Mock
 
-from testing_helpers import build_entry, build_geocode
+import pytest
+from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 from salesforce_data_enrichment.enrich import enrich_entry
 from salesforce_data_enrichment.mailchimp_coordinates import Coordinates
@@ -59,6 +60,24 @@ def test_metro_lookup_uses_the_normalized_zip() -> None:
     )
     assert entry.zipcode == "11370"
     assert entry.metro == "New York-Newark-Jersey City"
+
+
+@pytest.mark.parametrize("postcode", ["11370:11372", "11370;11372", "NY 11370"])
+def test_malformed_us_zip_from_geocode_does_not_fail_the_record(postcode: str) -> None:
+    """Regression: these used to raise in normalize(), as if Salesforce had a bad zip."""
+    entry = build_entry()
+    enrich(
+        entry,
+        coordinates=COORDINATES,
+        reverse_geocode=build_geocode(
+            {**US_ADDRESS, "city": "Tempe", "state": "Arizona", "postcode": postcode}
+        ),
+    )
+    assert entry.zipcode is None
+    assert entry.city == "Tempe"
+    assert entry.state == "AZ"
+    assert entry.country == "USA"
+    assert entry.metro == "Phoenix-Mesa-Chandler"
 
 
 def test_us_county_from_geocode_does_not_fail_the_record() -> None:

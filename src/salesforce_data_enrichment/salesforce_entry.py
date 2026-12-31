@@ -15,6 +15,17 @@ FieldValue = str | float | None
 ReverseGeocode = Callable[[str], Location | None]
 
 
+def _parse_us_zip(value: str) -> str | None:
+    """Shorten zip+4 codes (e.g. "11370-2314" or "070876603") to 5 digits.
+
+    Returns None if the value isn't a zip code.
+    """
+    digits = value.replace("-", "")
+    if len(digits) not in (5, 9) or not digits.isdigit():
+        return None
+    return digits[:5]
+
+
 class SalesforceEntry(BaseModel):
     uid: str = Field(..., alias="Id", frozen=True)
     email: str | None = Field(..., alias="Email", frozen=True)
@@ -67,14 +78,16 @@ class SalesforceEntry(BaseModel):
         if self.city and self.city.isupper():
             self.city = self.city.title()
 
-        # Normalize US zip codes (5 digits) and zip+4 codes (e.g. "11370-2314" or
-        # "070876603") down to 5 digits. Reject anything else.
         if self.country == "USA" and self.zipcode:
-            digits = self.zipcode.replace("-", "")
-            if len(digits) not in (5, 9) or not digits.isdigit():
-                # We don't log the actual zip code because it's personal information.
-                raise ValueError(f"Malformed MailingPostalCode for uid {self.uid}")
-            self.zipcode = digits[:5]
+            zipcode = _parse_us_zip(self.zipcode)
+            if zipcode is None:
+                # populate_via_coordinates() already drops malformed geocoded zips, so
+                # this one is stored in Salesforce and must be fixed there. We don't log
+                # the actual zip code because it's personal information.
+                raise ValueError(
+                    f"Malformed MailingPostalCode stored in Salesforce for uid {self.uid}"
+                )
+            self.zipcode = zipcode
 
     def populate_via_coordinates(
         self, coordinates: Coordinates | None, reverse_geocode: ReverseGeocode
@@ -102,28 +115,39 @@ class SalesforceEntry(BaseModel):
         if not addr or "postcode" not in addr:
             return
 
-        self.latitude = coordinates.latitude
-        self.longitude = coordinates.longitude
-        self.zipcode = addr["postcode"]
+        country = addr.get("country_code", "").upper() or None
 
-        # Also overwrite any existing values so that we don't mix the prior address
-        # with the new one.
-        self.street = None
-        self.country = addr.get("country_code", "").upper() or None
-
-        self.state = addr.get("state")
-        if not self.state and self.country != "US":
-            self.state = (
+        state = addr.get("state")
+        if not state and country != "US":
+            state = (
                 addr.get("region") or addr.get("state_district") or addr.get("county")
             )
 
-        self.city = (
+        city = (
             addr.get("city")
             or addr.get("town")
             or addr.get("municipality")
             or addr.get("village")
             or addr.get("hamlet")
         )
+
+        zipcode = addr["postcode"]
+        if country == "US":
+            # OpenStreetMap data can have malformed zips, e.g. "11370:11372". The city and
+            # state are still enough to find the metro area.
+            zipcode = _parse_us_zip(zipcode)
+            if zipcode is None and not (city and state):
+                return
+
+        # Overwrite any existing values so that we don't mix the prior address with the
+        # new one.
+        self.latitude = coordinates.latitude
+        self.longitude = coordinates.longitude
+        self.street = None
+        self.city = city
+        self.state = state
+        self.zipcode = zipcode
+        self.country = country
 
     def populate_via_us_zipcode(
         self, us_zip_to_city_state: dict[str, tuple[str, str]]
