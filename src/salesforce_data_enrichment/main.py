@@ -3,6 +3,7 @@ import sys
 from argparse import ArgumentParser
 
 from geopy import Nominatim
+from geopy.exc import GeopyError
 from geopy.extra.rate_limiter import RateLimiter
 
 from salesforce_data_enrichment import metro_csvs, salesforce_api, us_zip_lookup
@@ -12,6 +13,10 @@ from salesforce_data_enrichment.mailchimp_coordinates import get_coordinates_by_
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
+# Our logs are public. When requests are retried, these libraries log warnings that
+# include contacts' coordinates.
+logging.getLogger("geopy").setLevel(logging.ERROR)
+logging.getLogger("urllib3").setLevel(logging.ERROR)
 
 
 def create_parser() -> ArgumentParser:
@@ -20,6 +25,13 @@ def create_parser() -> ArgumentParser:
         "--write", action="store_true", help="Write results to Salesforce"
     )
     return parser
+
+
+def describe_error(error: Exception) -> str:
+    """Describe the error without leaking personal information into the public logs."""
+    name = type(error).__name__
+    # Geopy's messages can include the request URL, which has the contact's coordinates.
+    return name if isinstance(error, GeopyError) else f"{name}: {error}"
 
 
 def main() -> None:
@@ -59,7 +71,7 @@ def main() -> None:
             )
         except Exception as e:
             failed_records += 1
-            logger.warning(f"Failed to process {entry.uid}: {type(e).__name__}: {e}")
+            logger.warning(f"Failed to process {entry.uid}: {describe_error(e)}")
             continue
 
         changes = entry.compute_changes(original_model_dump)
