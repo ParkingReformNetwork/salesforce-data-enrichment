@@ -1,54 +1,100 @@
 import pytest
-from refresh_us_zip_data import parse_zip_to_city_state
+from refresh_us_zip_data import (
+    ZipCode,
+    map_city_to_metro,
+    map_zip_to_metro,
+    parse_geonames,
+)
 
-# GeoNames' US.txt is tab-separated with no header:
-# country, zip, city, state name, state code, then columns we don't use.
+# GeoNames' files are tab-separated with no header: country, zip, city, state name,
+# state code, county name, county code, then columns we don't use.
 
 
-def _row(zipcode: str, city: str, state_code: str) -> str:
-    return f"US\t{zipcode}\t{city}\tState Name\t{state_code}\textra\tcolumns\there"
+def _row(zipcode: str, city: str, state_code: str, county_code: str = "") -> str:
+    return f"US\t{zipcode}\t{city}\tState\t{state_code}\tCounty\t{county_code}\t\t\t1.1\t4.2"
 
 
-def test_parse_zip_to_city_state() -> None:
+def test_parse_geonames() -> None:
     us_txt = "\n".join(
-        [_row("11370", "East Elmhurst", "NY"), _row("85281", "Tempe", "AZ")]
+        [_row("85281", "Tempe", "AZ", "013"), _row("11370", "East Elmhurst", "NY")]
     )
-    assert parse_zip_to_city_state(us_txt) == {
-        "11370": ("East Elmhurst", "NY"),
-        "85281": ("Tempe", "AZ"),
-    }
+    assert parse_geonames(us_txt) == [
+        ZipCode("11370", "East Elmhurst", "NY", ""),
+        ZipCode("85281", "Tempe", "AZ", "013"),
+    ]
 
 
-def test_parse_zip_to_city_state_keeps_first_of_duplicate_zips() -> None:
+def test_parse_geonames_puerto_rico() -> None:
+    """Its regions are counties, whereas the region of a US row is the state."""
+    pr_txt = "PR\t00601\tAdjuntas\tAdjuntas\t001\t\t\t\t\t18.1\t-66.7"
+    assert parse_geonames(pr_txt) == [ZipCode("00601", "Adjuntas", "PR", "001")]
+
+
+def test_parse_geonames_keeps_first_of_duplicate_zips() -> None:
     """Two military bases in Hawaii have both a civilian and a military row."""
-    us_txt = "\n".join([_row("96860", "Jbphh", "HI"), _row("96860", "FPO AA", "")])
-    assert parse_zip_to_city_state(us_txt) == {"96860": ("Jbphh", "HI")}
+    us_txt = "\n".join(
+        [_row("96860", "Jbphh", "HI", "003"), _row("96860", "FPO AA", "")]
+    )
+    assert parse_geonames(us_txt) == [ZipCode("96860", "Jbphh", "HI", "003")]
 
 
 @pytest.mark.parametrize(
-    "zipcode,geonames_city,expected",
+    "zipcode,geonames_city,city,state",
     [
-        ("09012", "APO AE", ("APO", "AE")),
-        ("34002", "APO AA", ("APO", "AA")),
+        ("09012", "APO AE", "APO", "AE"),
+        ("34002", "APO AA", "APO", "AA"),
         # GeoNames mislabels the Pacific as "AA", which is the Americas.
-        ("96201", "APO AA", ("APO", "AP")),
-        ("96602", "FPO AA", ("FPO", "AP")),
+        ("96201", "APO AA", "APO", "AP"),
+        ("96602", "FPO AA", "FPO", "AP"),
     ],
 )
-def test_parse_zip_to_city_state_splits_military_addresses(
-    zipcode: str, geonames_city: str, expected: tuple[str, str]
+def test_parse_geonames_splits_military_addresses(
+    zipcode: str, geonames_city: str, city: str, state: str
 ) -> None:
     """GeoNames leaves the state blank for military zip codes."""
     us_txt = _row(zipcode, geonames_city, "")
-    assert parse_zip_to_city_state(us_txt) == {zipcode: expected}
+    assert parse_geonames(us_txt) == [ZipCode(zipcode, city, state, "")]
 
 
-def test_parse_zip_to_city_state_rejects_other_blank_states() -> None:
+def test_parse_geonames_rejects_other_blank_states() -> None:
     with pytest.raises(ValueError, match="11370"):
-        parse_zip_to_city_state(_row("11370", "East Elmhurst", ""))
+        parse_geonames(_row("11370", "East Elmhurst", ""))
 
 
-def test_parse_zip_to_city_state_ignores_trailing_columns() -> None:
-    """Only the first five columns are used, and GeoNames may add more."""
-    us_txt = "US\t11370\tEast Elmhurst\tNew York\tNY\t" + "\t".join(["x"] * 10)
-    assert parse_zip_to_city_state(us_txt) == {"11370": ("East Elmhurst", "NY")}
+def test_map_zip_to_metro_uses_the_county() -> None:
+    zip_codes = [
+        ZipCode("85281", "Tempe", "AZ", "013"),
+        # The same county code in another state is a different county.
+        ZipCode("69201", "Valentine", "NE", "013"),
+        ZipCode("09012", "APO", "AE", ""),
+    ]
+    assert map_zip_to_metro(zip_codes, {("AZ", "013"): "Phoenix"}, {}) == {
+        "85281": "Phoenix"
+    }
+
+
+def test_map_zip_to_metro_uses_the_old_connecticut_counties() -> None:
+    zip_codes = [
+        ZipCode("06510", "New Haven", "CT", "170"),
+        # Without an old county, there's no metro, rather than a wrong one.
+        ZipCode("06999", "New Zip", "CT", "009"),
+    ]
+    county_to_metro = {("CT", "009"): "New Haven-Milford"}
+    assert map_zip_to_metro(zip_codes, county_to_metro, {"06510": "009"}) == {
+        "06510": "New Haven-Milford"
+    }
+
+
+def test_map_city_to_metro_picks_the_most_common_metro() -> None:
+    zip_codes = [
+        ZipCode("00001", "Springfield", "MA", ""),
+        ZipCode("00002", "Springfield", "MA", ""),
+        ZipCode("00003", "Springfield", "MA", ""),
+        ZipCode("00004", "Springfield", "IL", ""),
+        ZipCode("00005", "Rural", "IL", ""),
+    ]
+    zip_to_metro = {"00001": "B", "00002": "A", "00003": "A", "00004": "C"}
+    assert map_city_to_metro(zip_codes, zip_to_metro) == {
+        ("Springfield", "MA"): "A",
+        ("Springfield", "IL"): "C",
+    }
