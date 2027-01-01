@@ -30,8 +30,15 @@ def test_parse_us_city_and_state_to_metro() -> None:
     [
         ("11370", "New York-Newark-Jersey City, NY-NJ-PA"),
         ("85281", "Phoenix-Mesa-Chandler, AZ"),
-        # Connecticut needs its old counties, and Puerto Rico has its own source file.
+        # GeoNames puts these in a faraway county.
+        ("33967", "Cape Coral-Fort Myers, FL"),
+        ("78574", "McAllen-Edinburg-Mission, TX"),
+        # GeoNames' county is also wrong for this PO box, which has no residents.
+        ("33112", "Miami-Fort Lauderdale-Pompano Beach, FL"),
+        # Connecticut needs its old counties, even for PO boxes. Puerto Rico has its own
+        # source file.
         ("06510", "New Haven-Milford, CT"),
+        ("06404", "Bridgeport-Stamford-Norwalk, CT"),
         ("00901", "San Juan-Bayamón-Caguas, PR"),
         # Rural Nebraska and a military base aren't in a metro area.
         ("69201", None),

@@ -2,7 +2,9 @@ import pytest
 from refresh_us_zip_data import (
     ZipCode,
     map_city_to_metro,
+    map_residents_to_metro,
     map_zip_to_metro,
+    parse_census_population,
     parse_geonames,
 )
 
@@ -61,40 +63,93 @@ def test_parse_geonames_rejects_other_blank_states() -> None:
         parse_geonames(_row("11370", "East Elmhurst", ""))
 
 
-def test_map_zip_to_metro_uses_the_county() -> None:
+def test_parse_census_population() -> None:
+    census_txt = (
+        "ZCTA5,STATE,COUNTY,GEOID,POPPT,HUPT\n"
+        "78574,48,215,48215,57000,1\n"
+        "78574,48,489,48489,71,1\n"
+        "77201,48,201,48201,0,0\n"
+    )
+    assert parse_census_population(census_txt) == {
+        "78574": {"48215": 57000, "48489": 71}
+    }
+
+
+def test_map_residents_to_metro() -> None:
+    population = {
+        # B has the largest county, but A has more residents across its two counties.
+        "00001": {"01001": 30, "01003": 30, "01005": 40},
+        "00002": {"01001": 10, "01999": 90},
+    }
+    county_fips_to_metro = {"01001": "A", "01003": "A", "01005": "B"}
+    assert map_residents_to_metro(population, county_fips_to_metro) == {
+        "00001": "A",
+        "00002": "",
+    }
+
+
+def test_map_zip_to_metro_prefers_residents_then_city_then_county() -> None:
     zip_codes = [
-        ZipCode("85281", "Tempe", "AZ", "013"),
+        ZipCode("00001", "Mission", "TX", "489"),
+        ZipCode("00002", "Mission", "TX", "489"),
+        ZipCode("00003", "Raymondville", "TX", "489"),
+        # A blank metro is a real answer, so it must not fall through to the county.
+        ZipCode("00004", "Rural", "TX", "489"),
         # The same county code in another state is a different county.
-        ZipCode("69201", "Valentine", "NE", "013"),
+        ZipCode("00005", "Valentine", "NE", "489"),
         ZipCode("09012", "APO", "AE", ""),
     ]
-    assert map_zip_to_metro(zip_codes, {("AZ", "013"): "Phoenix"}, {}) == {
-        "85281": "Phoenix"
+    assert map_zip_to_metro(
+        zip_codes,
+        residents_zip_to_metro={"00001": "McAllen", "00004": ""},
+        residents_city_to_metro={("Mission", "TX"): "McAllen", ("Rural", "TX"): ""},
+        county_to_metro={("TX", "489"): "Raymondville"},
+        ct_zip_to_county={},
+    ) == {
+        "00001": "McAllen",
+        "00002": "McAllen",
+        "00003": "Raymondville",
+        "00004": "",
+        "00005": "",
+        "09012": "",
     }
 
 
 def test_map_zip_to_metro_uses_the_old_connecticut_counties() -> None:
     zip_codes = [
-        ZipCode("06510", "New Haven", "CT", "170"),
+        ZipCode("06404", "Botsford", "CT", "190"),
         # Without an old county, there's no metro, rather than a wrong one.
-        ZipCode("06999", "New Zip", "CT", "009"),
+        ZipCode("06999", "New Zip", "CT", "001"),
     ]
-    county_to_metro = {("CT", "009"): "New Haven-Milford"}
-    assert map_zip_to_metro(zip_codes, county_to_metro, {"06510": "009"}) == {
-        "06510": "New Haven-Milford"
+    county_to_metro = {("CT", "001"): "Bridgeport"}
+    assert map_zip_to_metro(zip_codes, {}, {}, county_to_metro, {"06404": "001"}) == {
+        "06404": "Bridgeport",
+        "06999": "",
     }
 
 
-def test_map_city_to_metro_picks_the_most_common_metro() -> None:
+def test_map_city_to_metro_picks_the_metro_with_the_most_residents() -> None:
     zip_codes = [
         ZipCode("00001", "Springfield", "MA", ""),
         ZipCode("00002", "Springfield", "MA", ""),
         ZipCode("00003", "Springfield", "MA", ""),
         ZipCode("00004", "Springfield", "IL", ""),
-        ZipCode("00005", "Rural", "IL", ""),
+        ZipCode("00005", "Mostly Rural", "IL", ""),
+        ZipCode("00006", "Mostly Rural", "IL", ""),
+        ZipCode("00007", "Unknown", "IL", ""),
     ]
-    zip_to_metro = {"00001": "B", "00002": "A", "00003": "A", "00004": "C"}
-    assert map_city_to_metro(zip_codes, zip_to_metro) == {
+    zip_to_metro = {
+        "00001": "A",
+        "00002": "B",
+        "00003": "B",
+        "00004": "C",
+        "00005": "C",
+        "00006": "",
+    }
+    population = {"00001": {"1": 60, "2": 40}, "00002": {"1": 50}, "00006": {"1": 9}}
+    assert map_city_to_metro(zip_codes, zip_to_metro, population) == {
         ("Springfield", "MA"): "A",
+        # Nobody lives in its only zip code.
         ("Springfield", "IL"): "C",
+        ("Mostly Rural", "IL"): "",
     }
