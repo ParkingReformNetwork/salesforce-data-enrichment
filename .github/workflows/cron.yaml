@@ -25,6 +25,5 @@ jobs:
           SALESFORCE_CONSUMER_KEY: ${{ secrets.SALESFORCE_CONSUMER_KEY }}
           SALESFORCE_CONSUMER_SECRET: ${{ secrets.SALESFORCE_CONSUMER_SECRET }}
           SALESFORCE_DOMAIN: ${{ secrets.SALESFORCE_DOMAIN }}
-          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           MAILCHIMP_KEY: ${{ secrets.MAILCHIMP_KEY }}
           MAILCHIMP_LIST_ID: ${{ secrets.MAILCHIMP_LIST_ID }}
