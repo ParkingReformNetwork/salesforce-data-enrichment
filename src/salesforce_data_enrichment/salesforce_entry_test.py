@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from salesforce_data_enrichment.mailchimp_coordinates import Coordinates
@@ -178,28 +180,52 @@ def test_populate_via_zipcode_does_not_overwrite_existing_city_and_state() -> No
     assert entry.state == "NY"
 
 
+@pytest.mark.parametrize(
+    "city,state,expected_city,expected_state",
+    [
+        ("Flushing", None, "Flushing", "NY"),
+        (None, "NY", "East Elmhurst", "NY"),
+        # The zip isn't in this state, so its city isn't either.
+        (None, "AZ", None, "AZ"),
+    ],
+)
+def test_populate_via_zipcode_only_fills_blanks(
+    city: str | None,
+    state: str | None,
+    expected_city: str | None,
+    expected_state: str,
+) -> None:
+    entry = build_entry(country="USA", zipcode="11370", city=city, state=state)
+    entry.populate_via_us_zipcode(_US_ZIP_TO_CITY_STATE)
+    assert (entry.city, entry.state) == (expected_city, expected_state)
+
+
 # -------------------------------------------------------
-# populate_via_coordinates
+# infer_via_coordinates
 # -------------------------------------------------------
 
 
-def test_populate_via_coordinates() -> None:
+def test_infer_via_coordinates() -> None:
     entry = build_entry()
-    entry.populate_via_coordinates(COORDINATES, build_geocode())
-    assert entry.city == "New York"
-    assert entry.zipcode == "11370"
-    assert entry.latitude == 1.1
-    assert entry.longitude == 4.2
+    original = entry.model_copy()
+    inferred = entry.infer_via_coordinates(COORDINATES, build_geocode())
+    assert inferred is not None
+    assert inferred.city == "New York"
+    assert inferred.zipcode == "11370"
+    assert inferred.latitude == 1.1
+    assert inferred.longitude == 4.2
     # Raw Nominatim values; normalize() converts these to "USA" and "NY" afterwards.
-    assert entry.country == "US"
-    assert entry.state == "New York"
+    assert inferred.country == "US"
+    assert inferred.state == "New York"
+    assert entry == original
 
 
-def test_populate_via_coordinates_clears_street() -> None:
-    """The old street belongs to the old address, so it must not survive."""
+def test_infer_via_coordinates_skips_when_street_is_known() -> None:
+    """We can't tell if the street is at the coordinates, so don't guess its city."""
+    reverse_fn = build_geocode()
     entry = build_entry(street="123 Fake St")
-    entry.populate_via_coordinates(COORDINATES, build_geocode())
-    assert entry.street is None
+    assert entry.infer_via_coordinates(COORDINATES, reverse_fn) is None
+    assert not reverse_fn.called
 
 
 @pytest.mark.parametrize(
@@ -221,7 +247,7 @@ def test_populate_via_coordinates_clears_street() -> None:
         ("GB", None, None, None, True),
     ],
 )
-def test_populate_via_coordinates_geocode_guard(
+def test_infer_via_coordinates_geocode_guard(
     country: str,
     zip: str | None,
     city: str | None,
@@ -230,35 +256,25 @@ def test_populate_via_coordinates_geocode_guard(
 ) -> None:
     reverse_fn = build_geocode()
     entry = build_entry(country=country, zipcode=zip, city=city, state=state)
-    entry.populate_via_coordinates(COORDINATES, reverse_fn)
+    inferred = entry.infer_via_coordinates(COORDINATES, reverse_fn)
 
     assert reverse_fn.called == should_geocode
-    if not should_geocode:
-        # Skipping the lookup must also leave the existing data untouched.
-        assert (entry.country, entry.zipcode, entry.city, entry.state) == (
-            country,
-            zip,
-            city,
-            state,
-        )
-        assert entry.latitude is None
-        assert entry.longitude is None
+    assert (inferred is not None) == should_geocode
 
 
-def test_populate_via_coordinates_skips_when_no_coordinates() -> None:
+def test_infer_via_coordinates_skips_when_no_coordinates() -> None:
     """Most contacts have no Mailchimp coordinates; they must not cost a lookup."""
     reverse_fn = build_geocode()
     entry = build_entry()
-    entry.populate_via_coordinates(None, reverse_fn)
+    assert entry.infer_via_coordinates(None, reverse_fn) is None
     assert not reverse_fn.called
-    assert entry.zipcode is None
 
 
 @pytest.mark.parametrize(
     "addr_key",
     ["city", "town", "municipality", "village", "hamlet"],
 )
-def test_populate_via_coordinates_city_fallback(addr_key: str) -> None:
+def test_infer_via_coordinates_city_fallback(addr_key: str) -> None:
     reverse_fn = build_geocode(
         {
             "country_code": "us",
@@ -268,15 +284,16 @@ def test_populate_via_coordinates_city_fallback(addr_key: str) -> None:
         }
     )
     entry = build_entry()
-    entry.populate_via_coordinates(COORDINATES, reverse_fn)
-    assert entry.city == "Small Place"
+    inferred = entry.infer_via_coordinates(COORDINATES, reverse_fn)
+    assert inferred is not None
+    assert inferred.city == "Small Place"
 
 
 @pytest.mark.parametrize(
     "addr_key",
     ["state", "region", "state_district", "county"],
 )
-def test_populate_via_coordinates_state_fallback(addr_key: str) -> None:
+def test_infer_via_coordinates_state_fallback(addr_key: str) -> None:
     reverse_fn = build_geocode(
         {
             "country_code": "gb",
@@ -286,47 +303,114 @@ def test_populate_via_coordinates_state_fallback(addr_key: str) -> None:
         }
     )
     entry = build_entry()
-    entry.populate_via_coordinates(COORDINATES, reverse_fn)
-    assert entry.state == "Some Region"
+    inferred = entry.infer_via_coordinates(COORDINATES, reverse_fn)
+    assert inferred is not None
+    assert inferred.state == "Some Region"
 
 
 @pytest.mark.parametrize("addr_key", ["region", "state_district", "county"])
-def test_populate_via_coordinates_ignores_us_state_fallbacks(addr_key: str) -> None:
+def test_infer_via_coordinates_ignores_us_state_fallbacks(addr_key: str) -> None:
     """A US county or district is not a valid MailingState, so it must be dropped."""
     reverse_fn = build_geocode(
         {"country_code": "us", addr_key: "Queens County", "postcode": "11370"}
     )
     entry = build_entry()
-    entry.populate_via_coordinates(COORDINATES, reverse_fn)
-    assert entry.state is None
+    inferred = entry.infer_via_coordinates(COORDINATES, reverse_fn)
+    assert inferred is not None
+    assert inferred.state is None
 
 
-def test_populate_via_coordinates_skips_when_geocode_returns_none() -> None:
+def test_infer_via_coordinates_skips_when_geocode_returns_none() -> None:
     entry = build_entry()
-    entry.populate_via_coordinates(COORDINATES, build_geocode(address=None))
-    assert entry.zipcode is None
-    assert entry.latitude is None
-    assert entry.longitude is None
+    reverse_fn = build_geocode(address=None)
+    assert entry.infer_via_coordinates(COORDINATES, reverse_fn) is None
 
 
-def test_populate_via_coordinates_skips_when_no_postcode_found() -> None:
+def test_infer_via_coordinates_skips_when_no_postcode_found() -> None:
     entry = build_entry()
-    entry.populate_via_coordinates(COORDINATES, build_geocode({"city": "New York"}))
-    assert entry.zipcode is None
-    assert entry.latitude is None
-    assert entry.longitude is None
+    reverse_fn = build_geocode({"city": "New York"})
+    assert entry.infer_via_coordinates(COORDINATES, reverse_fn) is None
 
 
 @pytest.mark.parametrize("missing_key", ["city", "state"])
-def test_populate_via_coordinates_skips_malformed_us_zip_without_city_and_state(
+def test_infer_via_coordinates_skips_malformed_us_zip_without_city_and_state(
     missing_key: str,
 ) -> None:
-    """Without a zip, city and state are both needed, so keep the existing data."""
+    """Without a zip, city and state are both needed to find the metro area."""
     address = {**US_ADDRESS, "postcode": "11370:11372"}
     del address[missing_key]
-    entry = build_entry(country="USA", city="Flushing", street="123 Fake St")
+    entry = build_entry(country="USA")
+    assert entry.infer_via_coordinates(COORDINATES, build_geocode(address)) is None
+
+
+# -------------------------------------------------------
+# fill_blanks
+# -------------------------------------------------------
+
+_INFERRED = build_entry(
+    city="Tempe",
+    country="USA",
+    latitude=1.1,
+    longitude=4.2,
+    zipcode="85281",
+    state="AZ",
+    metro="Phoenix-Mesa-Chandler",
+)
+
+
+@pytest.mark.parametrize(
+    "known",
+    [
+        {},
+        {"country": "USA"},
+        {"country": "united states", "state": "AZ"},
+        # Without a country, normalize() can't tell that these are US values.
+        {"state": "Arizona"},
+        {"zipcode": "85281-1234"},
+        {"city": "TEMPE"},
+        {"metro": "Phoenix-Mesa-Chandler"},
+        {"latitude": 1.1, "longitude": 4.2},
+        {"city": ""},
+    ],
+)
+def test_fill_blanks_when_known_data_agrees(known: dict[str, Any]) -> None:
+    entry = build_entry(**known)
+    entry.fill_blanks(_INFERRED)
+    expected = {k: v for k, v in known.items() if v}
+    assert entry == _INFERRED.model_copy(update=expected)
+
+
+@pytest.mark.parametrize(
+    "known",
+    [
+        {"country": "MEX"},
+        {"state": "CA"},
+        # Not a US state, so it can't be normalized.
+        {"state": "Ontario"},
+        {"zipcode": "85282"},
+        {"zipcode": "SW1A 1AA"},
+        {"city": "Phoenix"},
+        {"street": "123 Fake St"},
+        {"metro": "New York-Newark-Jersey City"},
+        {"latitude": 9.9, "longitude": 4.2},
+        # One match doesn't make up for a mismatch.
+        {"country": "USA", "state": "AZ", "city": "Phoenix"},
+    ],
+)
+def test_fill_blanks_does_nothing_when_known_data_disagrees(
+    known: dict[str, Any],
+) -> None:
+    entry = build_entry(**known)
     original = entry.model_copy()
-    entry.populate_via_coordinates(COORDINATES, build_geocode(address))
+    entry.fill_blanks(_INFERRED)
+    assert entry == original
+
+
+def test_fill_blanks_does_nothing_when_known_field_was_not_inferred() -> None:
+    """A rural zip code has no metro area, so it doesn't match a known one."""
+    entry = build_entry(metro="Phoenix-Mesa-Chandler")
+    original = entry.model_copy()
+    entry.fill_blanks(_INFERRED.model_copy(update={"metro": None}))
     assert entry == original
 
 

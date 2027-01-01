@@ -95,7 +95,7 @@ class SalesforceEntry(BaseModel):
         if self.country == "USA" and self.zipcode:
             zipcode = _parse_us_zip(self.zipcode)
             if zipcode is None:
-                # populate_via_coordinates() already drops malformed geocoded zips, so
+                # infer_via_coordinates() already drops malformed geocoded zips, so
                 # this one is stored in Salesforce and must be fixed there. We don't log
                 # the actual zip code because it's personal information.
                 raise ValueError(
@@ -103,31 +103,40 @@ class SalesforceEntry(BaseModel):
                 )
             self.zipcode = zipcode
 
-    def populate_via_coordinates(
+    def infer_via_coordinates(
         self, coordinates: Coordinates | None, reverse_geocode: ReverseGeocode
-    ) -> None:
+    ) -> "SalesforceEntry | None":
+        """Look up the address at the coordinates if this entry needs one.
+
+        This does not change the entry. Use `fill_blanks()` to apply the result.
+        """
         if coordinates is None:
-            return
+            return None
+
+        # We can't check whether the street is at the coordinates, and guessing the rest
+        # of its address could send mail to the wrong place.
+        if self.street:
+            return None
 
         is_usa = self._normalized_country() == "USA"
         # A US zip is enough on its own: populate_us_metro_area looks up the metro
         # directly from it, and populate_via_us_zipcode backfills city/state from a
         # local database. Neither needs a reverse geocode lookup.
         if is_usa and self.zipcode:
-            return
+            return None
         if is_usa and self.city and self.state:
-            return
+            return None
 
         # For non-US, it's enough for us to know their city + country; no need to geocode.
         if not is_usa and self.city and self.country:
-            return
+            return None
 
         location = reverse_geocode(f"{coordinates.latitude}, {coordinates.longitude}")
         if location is None:
-            return
+            return None
         addr = location.raw.get("address")
         if not addr or "postcode" not in addr:
-            return
+            return None
 
         country = addr.get("country_code", "").upper() or None
 
@@ -151,27 +160,75 @@ class SalesforceEntry(BaseModel):
             # state are still enough to find the metro area.
             zipcode = _parse_us_zip(zipcode)
             if zipcode is None and not (city and state):
-                return
+                return None
 
-        # Overwrite any existing values so that we don't mix the prior address with the
-        # new one.
-        self.latitude = coordinates.latitude
-        self.longitude = coordinates.longitude
-        self.street = None
-        self.city = city
-        self.state = state
-        self.zipcode = zipcode
-        self.country = country
+        return SalesforceEntry(
+            Id=self.uid,
+            Email=self.email,
+            MailingCity=city,
+            MailingCountry=country,
+            MailingLatitude=coordinates.latitude,
+            MailingLongitude=coordinates.longitude,
+            MailingPostalCode=zipcode,
+            MailingState=state,
+            MailingStreet=None,
+            Metro_Area__c=None,
+        )
+
+    def _agrees_with(self, inferred: "SalesforceEntry") -> bool:
+        """Whether every location field this entry already has matches `inferred`.
+
+        `inferred` must be normalized, but this entry doesn't have to be.
+        """
+        country, state, zipcode = self._normalized_country(), self.state, self.zipcode
+        if inferred.country == "USA":
+            # normalize() skips these when the entry's country is missing.
+            state = parse_us_state_code(state) or state if state else None
+            zipcode = _parse_us_zip(zipcode) or zipcode if zipcode else None
+
+        text_fields = (
+            (country, inferred.country),
+            (state, inferred.state),
+            (zipcode, inferred.zipcode),
+            (self.city, inferred.city),
+            (self.street, inferred.street),
+            (self.metro, inferred.metro),
+        )
+        coordinates = (
+            (self.latitude, inferred.latitude),
+            (self.longitude, inferred.longitude),
+        )
+        return all(
+            not known or known.casefold() == (new or "").casefold()
+            for known, new in text_fields
+        ) and all(known is None or known == new for known, new in coordinates)
+
+    def fill_blanks(self, inferred: "SalesforceEntry") -> None:
+        """Fill in this entry's missing fields, without replacing any existing ones.
+
+        If any existing field disagrees, nothing is filled in. Otherwise, we could mix two
+        places, such as "Austin, CA".
+        """
+        if not self._agrees_with(inferred):
+            return
+        for name, value in inferred:
+            if value is not None and getattr(self, name) in (None, ""):
+                setattr(self, name, value)
 
     def populate_via_us_zipcode(
         self, us_zip_to_city_state: dict[str, tuple[str, str]]
     ) -> None:
-        """Look up city and state for US zip codes."""
+        """Fill in a missing city or state for US zip codes."""
         if self.country != "USA" or not self.zipcode or (self.state and self.city):
             return
         city_state = us_zip_to_city_state.get(self.zipcode)
-        if city_state:
-            self.city, self.state = city_state
+        if not city_state:
+            return
+        city, state = city_state
+        if self.state and self.state != state:
+            return
+        self.city = self.city or city
+        self.state = state
 
     def populate_us_metro_area(
         self,
