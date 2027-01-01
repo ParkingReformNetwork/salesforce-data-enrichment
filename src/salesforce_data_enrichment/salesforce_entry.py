@@ -119,7 +119,7 @@ class SalesforceEntry(BaseModel):
             return None
 
         is_usa = self._normalized_country() == "USA"
-        # A US zip is enough on its own: populate_us_metro_area looks up the metro
+        # A US zip is enough on its own: update_us_metro_area looks up the metro
         # directly from it, and populate_via_us_zipcode backfills city/state from a
         # local database. Neither needs a reverse geocode lookup.
         if is_usa and self.zipcode:
@@ -230,19 +230,34 @@ class SalesforceEntry(BaseModel):
         self.city = self.city or city
         self.state = state
 
-    def populate_us_metro_area(
+    def update_us_metro_area(
         self,
+        us_zip_to_city_state: dict[str, tuple[str, str]],
         us_zip_to_metro: dict[str, str],
         us_city_and_state_to_metro: dict[tuple[str, str], str],
     ) -> None:
-        if self.country != "USA":
+        """Make the metro area match the address, so that it's updated when someone moves.
+
+        The metro area is cleared if the address is known to be outside of every US metro
+        area. If we can't tell, such as when the zip code is unknown, it's left alone.
+        """
+        if not self.country:
             return
 
-        new_metro = None
-        if self.zipcode:
-            new_metro = us_zip_to_metro.get(self.zipcode)
-        elif self.city and self.state:
-            new_metro = us_city_and_state_to_metro.get((self.city, self.state))
+        if self.country != "USA":
+            # Puerto Rico has US metro areas, but is sometimes stored as its own country.
+            # Metro areas that aren't in our data, like "Toronto", were entered by hand.
+            if self.country != "PRI" and self.metro in us_zip_to_metro.values():
+                self.metro = None
+            return
 
-        if new_metro is not None:
-            self.metro = new_metro
+        if self.zipcode:
+            if self.zipcode in us_zip_to_metro:
+                self.metro = us_zip_to_metro[self.zipcode]
+            elif self.zipcode in us_zip_to_city_state:
+                self.metro = None
+        elif self.city and self.state:
+            # A miss could mean the city is spelled differently than in our data.
+            self.metro = us_city_and_state_to_metro.get(
+                (self.city, self.state), self.metro
+            )

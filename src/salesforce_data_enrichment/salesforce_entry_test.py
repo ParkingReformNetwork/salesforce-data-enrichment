@@ -415,36 +415,59 @@ def test_fill_blanks_does_nothing_when_known_field_was_not_inferred() -> None:
 
 
 # -------------------------------------------------------
-# populate_us_metro_area
+# update_us_metro_area
 # -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "country,zip,city,state,expected",
+    "country,zip,city,state,original,expected",
     [
-        ("USA", "11370", "Flushing", "NY", "My Metro"),
-        ("USA", "99999", "Flushing", "NY", None),
-        ("USA", None, "Tempe", "AZ", "My Metro"),
-        ("USA", None, None, None, None),
-        ("MEX", "11370", "Tempe", "AZ", None),
+        pytest.param("USA", "11370", "Flushing", "NY", None, "My Metro", id="zip"),
+        pytest.param("USA", None, "Tempe", "AZ", None, "My Metro", id="city"),
+        pytest.param("USA", "11370", None, None, "Old Metro", "My Metro", id="moved"),
+        pytest.param("USA", "05847", None, None, "Old Metro", None, id="rural zip"),
+        pytest.param(
+            "USA", "05847", "Tempe", "AZ", "Old Metro", None, id="zip beats city"
+        ),
+        pytest.param(
+            "USA", "99999", "Tempe", "AZ", "Old Metro", "Old Metro", id="unknown zip"
+        ),
+        pytest.param(
+            "USA", None, "Lowell", "VT", "Old Metro", "Old Metro", id="unknown city"
+        ),
+        pytest.param(
+            "USA", None, None, None, "Old Metro", "Old Metro", id="no address"
+        ),
+        pytest.param("CAN", None, "Toronto", "ON", "Old Metro", None, id="abroad"),
+        pytest.param(
+            "CAN", None, "Toronto", "ON", "Toronto", "Toronto", id="non-US metro"
+        ),
+        pytest.param("MEX", "11370", "Tempe", "AZ", None, None, id="foreign zip"),
+        pytest.param(
+            "PRI", "00901", "San Juan", "PR", "Old Metro", "Old Metro", id="Puerto Rico"
+        ),
+        pytest.param(
+            None, "11370", "Flushing", "NY", "Old Metro", "Old Metro", id="no country"
+        ),
     ],
 )
-def test_populate_metro_area(
-    country: str,
+def test_update_metro_area(
+    country: str | None,
     zip: str | None,
     city: str | None,
     state: str | None,
+    original: str | None,
     expected: str | None,
 ) -> None:
-    entry = build_entry(country=country, zipcode=zip, city=city, state=state)
-    entry.populate_us_metro_area({"11370": "My Metro"}, {("Tempe", "AZ"): "My Metro"})
+    entry = build_entry(
+        country=country, zipcode=zip, city=city, state=state, metro=original
+    )
+    entry.update_us_metro_area(
+        us_zip_to_city_state={"11370": ("Flushing", "NY"), "05847": ("Lowell", "VT")},
+        us_zip_to_metro={"11370": "My Metro", "10001": "Old Metro"},
+        us_city_and_state_to_metro={("Tempe", "AZ"): "My Metro"},
+    )
     assert entry.metro == expected
-
-
-def test_populate_metro_area_keeps_existing_metro_when_lookup_misses() -> None:
-    entry = build_entry(country="USA", zipcode="99999", metro="Old Metro")
-    entry.populate_us_metro_area({"11370": "My Metro"}, {})
-    assert entry.metro == "Old Metro"
 
 
 # -------------------------------------------------------
