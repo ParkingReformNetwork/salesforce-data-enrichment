@@ -12,13 +12,22 @@ def enrich_entry(
 ) -> None:
     """Fill in missing location data on the entry, in place.
 
-    The order of operations matters. Inferring the country runs first because reverse
-    geocoding replaces the whole address when the country is missing. Reverse geocoding
-    runs next because it can supply a zip code, which the later steps need; normalize()
-    then puts the country and state into the form those lookups expect.
+    Mailchimp's coordinates are only approximate, so the address they give never replaces
+    data the entry already has. That address is completed before it's compared with the
+    entry so that the comparison includes the metro area. Otherwise, we could save a zip
+    code that replaces the entry's metro area on the next run.
     """
+
+    def complete(e: SalesforceEntry) -> None:
+        # normalize() puts the fields into the form that the lookups expect.
+        e.normalize()
+        e.populate_via_us_zipcode(us_zip_to_city_state)
+        e.populate_us_metro_area(us_zip_to_metro, us_city_and_state_to_metro)
+
+    # This runs first because US addresses often don't need reverse geocoding.
     entry.infer_us_country(us_zip_to_city_state)
-    entry.populate_via_coordinates(coordinates, reverse_geocode)
-    entry.normalize()
-    entry.populate_via_us_zipcode(us_zip_to_city_state)
-    entry.populate_us_metro_area(us_zip_to_metro, us_city_and_state_to_metro)
+    inferred = entry.infer_via_coordinates(coordinates, reverse_geocode)
+    if inferred:
+        complete(inferred)
+        entry.fill_blanks(inferred)
+    complete(entry)

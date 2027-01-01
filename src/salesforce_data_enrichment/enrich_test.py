@@ -1,5 +1,6 @@
 """Tests for the order of operations in the enrichment pipeline."""
 
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -130,6 +131,35 @@ def test_us_address_without_a_country_is_kept() -> None:
     assert not reverse_fn.called
     assert entry.street == "123 Fake St"
     assert entry.city == "East Elmhurst"
+    assert entry.country == "USA"
+    assert entry.metro == "New York-Newark-Jersey City"
+
+
+@pytest.mark.parametrize(
+    "known",
+    [
+        {"state": "CA", "country": "USA"},
+        {"metro": "Phoenix-Mesa-Chandler"},
+        {"street": "123 Fake St"},
+    ],
+)
+def test_mailchimp_never_changes_an_entry_it_disagrees_with(
+    known: dict[str, Any],
+) -> None:
+    """Run twice because data saved by one run counts as known in the next."""
+    entry = build_entry(**known)
+    original = entry.model_copy()
+    for _ in range(2):
+        enrich(entry, coordinates=COORDINATES)
+        assert entry == original
+
+
+def test_mailchimp_fills_blanks_when_it_agrees() -> None:
+    entry = build_entry(state="New York", metro="New York-Newark-Jersey City")
+    enrich(entry, coordinates=COORDINATES)
+    assert entry.city == "New York"
+    assert entry.state == "NY"
+    assert entry.zipcode == "11370"
     assert entry.country == "USA"
     assert entry.metro == "New York-Newark-Jersey City"
 

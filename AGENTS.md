@@ -10,6 +10,8 @@ A simple Python project that runs in a cron job every day via GitHub Actions pip
 
 The pipeline works best with U.S.-based addresses, but it still attempts to enrich non-U.S. addresses.
 
+Mailchimp's coordinates are approximate, so never replace existing Salesforce data with data inferred from them. Only fill in blank fields, and only when the contact's existing location data agrees.
+
 ## How to run commands
 
 * `just fmt`: autoformat
