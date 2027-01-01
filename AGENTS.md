@@ -11,6 +11,8 @@ The pipeline works best with U.S.-based addresses, but it still attempts to enri
 
 Mailchimp's coordinates are approximate, so never replace existing Salesforce data with data inferred from them. Only fill in blank fields, and only when the contact's existing location data agrees.
 
+`Metro_Area__c` is different: every run makes it match the address in Salesforce, including clearing it when the address is known to be outside of every US metro area. Metro areas set by hand on those contacts don't last.
+
 ## How to run commands
 
 * `just fmt`: autoformat

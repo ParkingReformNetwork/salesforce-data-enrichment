@@ -12,7 +12,7 @@ from testing_helpers import US_ADDRESS, build_entry, build_geocode
 
 COORDINATES = Coordinates(latitude=1.1, longitude=4.2)
 
-US_ZIP_TO_CITY_STATE = {"11370": ("East Elmhurst", "NY")}
+US_ZIP_TO_CITY_STATE = {"11370": ("East Elmhurst", "NY"), "05847": ("Lowell", "VT")}
 US_ZIP_TO_METRO = {"11370": "New York-Newark-Jersey City"}
 US_CITY_AND_STATE_TO_METRO = {("Tempe", "AZ"): "Phoenix-Mesa-Chandler"}
 
@@ -183,3 +183,26 @@ def test_non_us_entry_gets_no_metro() -> None:
     assert entry.city == "London"
     assert entry.zipcode == "SW1A 1AA"
     assert entry.metro is None
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        {"country": "United States", "zipcode": "05847-1234"},
+        {"city": "Toronto", "country": "Canada"},
+    ],
+)
+def test_outdated_metro_is_cleared_after_a_move(address: dict[str, Any]) -> None:
+    entry = build_entry(**address, metro="New York-Newark-Jersey City")
+    enrich(entry, coordinates=None)
+    assert entry.metro is None
+
+
+def test_mailchimp_never_clears_a_metro() -> None:
+    """Run twice because data saved by one run counts as known in the next."""
+    entry = build_entry(metro="New York-Newark-Jersey City")
+    original = entry.model_copy()
+    rural = {"country_code": "us", "state": "Vermont", "postcode": "05847"}
+    for _ in range(2):
+        enrich(entry, coordinates=COORDINATES, reverse_geocode=build_geocode(rural))
+        assert entry == original
